@@ -13,6 +13,7 @@ class FakeVNA:
         self.idn = "Keysight Technologies,N5247B,TEST,A.20.95.05"
         self.writes = []
         self.names = ["CH1_S11_1"]
+        self.markers = {}
         self.terms = {}
         self.state = {"SENS1:CORR:STAT": "0", "SYST:SIM:DUT:NOIS:STAT": "1",
                       "CALC1:PAR:CAT:EXT": "CH1_S11_1,S11", "DISP:CAT": "1",
@@ -38,6 +39,8 @@ class FakeVNA:
             assert self.sel in self.names
         elif key == "CALC1:PAR:DEL":
             self.names.remove(rest.strip("'"))
+        elif key.startswith("CALC1:MARK"):
+            self.markers.setdefault(self.sel, {})[key] = rest
 
     def query(self, cmd):
         if cmd == "SYST:ERR?":
@@ -101,6 +104,29 @@ class TestPanel(TestCase):
         for term, pairs in self.dev.terms.items():
             self.assertIn(f'ETERM "{term}",{pairs}', doc)
         self.assertEqual(len(re.findall("TRAC[12]:FEED", "\n".join(sent))), 7)
+
+    def test_markers_on_both_equation_traces(self):
+        self.panel.setup()
+        for key, mid in (("Q1", 7), ("Q3inv", 8)):
+            with self.subTest(trace=mid):
+                self.assertEqual(self.panel.ids[key], mid)
+                markers = self.dev.markers.get(self.panel.names[key], {})
+                for n, hz in enumerate((1250000000, 1500000000, 1750000000), 1):
+                    self.assertEqual(markers.get(f"CALC1:MARK{n}:STAT"), "ON")
+                    self.assertEqual(markers.get(f"CALC1:MARK{n}:X"), str(hz))
+
+    def test_trace8_title_error_does_not_skip_markers(self):
+        write = self.dev.write
+
+        def reject_title(cmd):
+            write(cmd)
+            if cmd.startswith("DISP:MEAS8:TITL:DATA "):
+                self.dev.error = -113
+
+        with patch.object(self.dev, "write", side_effect=reject_title):
+            self.panel.setup()
+        markers = self.dev.markers.get(self.panel.names["Q3inv"], {})
+        self.assertEqual(markers.get("CALC1:MARK3:X"), "1750000000")
 
     def test_equation_fallback(self):
         self.dev.state["CALC1:EQU:VAL"] = "0"

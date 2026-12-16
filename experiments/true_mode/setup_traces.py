@@ -158,11 +158,14 @@ class Panel:
         try:
             for suffix in (f"TITL:DATA '{title}'", "TITL:STAT ON", f"Y:PDIV {step}", f"Y:RLEV {level}"):
                 self.scpi(f"DISP:MEAS{mid}:" + suffix)
-            for n, f in enumerate(marks, 1):
-                self.scpi(f"CALC1:MARK{n}:STAT ON")
-                self.scpi(f"CALC1:MARK{n}:X {f*1e9:.0f}")
         except Rejected as err:
             print("显示样式部分未应用，仍可按 Tr 编号读取。", err)
+        for n, f in enumerate(marks, 1):
+            try:
+                self.scpi(f"CALC1:MARK{n}:STAT ON")
+                self.scpi(f"CALC1:MARK{n}:X {f*1e9:.0f}")
+            except Rejected as err:
+                print(f"Tr{mid} 的 M{n} 未能设为 {f:g} GHz。", err)
 
     def define(self, key, param):
         self.names[key] = self.token + key
@@ -207,8 +210,7 @@ class Panel:
                 self.scpi(f"CALC1:PAR:DEL '{self.names[key]}'")
                 continue
             self.eq.add(key)
-            self.style(key, f"Re_{num}_over_{den}", "REAL", .5, 0,
-                       (1.25, 1.5, 1.75) if n == 1 else ())
+            self.style(key, f"Re_{num}_over_{den}", "REAL", .5, 0, (1.25, 1.5, 1.75))
         self.scpi("DISP:ARR TILE")
 
     def prepare(self):
