@@ -9,7 +9,15 @@
 | [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 | [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 | [PW05 · 联合复数误差项](experiments/PW05/) | TERM10 · 11 轮 · 44 次单扫 | [采集报告](experiments/PW05/results/run01/report.txt) · [11/11 通过，仅 PRODUCT 符合](experiments/PW05/results/run01/) |
-| [真差分与标准 S 参数手动对照](true_mode_readme.md) | 同一四端口 CalSet · TERM10 · 单源、差模、共模 | [五点仿真输入](experiments/true_mode/true_mode_raw.s4p) · 理论预测，待采集 |
+| [真差分与标准 S 参数一键配置及手动对照](true_mode_readme.md) | 同一四端口 CalSet · TERM10 · 单源、差模、共模 | [五点仿真输入](experiments/true_mode/true_mode_raw.s4p) · 理论预测，待采集 |
+
+## 真差分对照
+
+在全新四端口 N5247B Simulator 默认 CH1 运行 [setup_traces.py](experiments/true_mode/setup_traces.py)。输入 `t` 加回车开启真差分，`s` 返回单端。先看窗口 4 的 M1（1.25 GHz），详见[迹线和预测值](true_mode_readme.md)。
+
+```powershell
+uv run experiments/true_mode/setup_traces.py --sim
+```
 
 ## PW05 联合验证
 

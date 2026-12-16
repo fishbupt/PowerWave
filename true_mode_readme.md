@@ -6,6 +6,39 @@
 
 **最快的判断方法**是先看 1 GHz 两路输出是否从反相变为同相，再看 1.5 GHz 的负载修正量。前者检查模拟器是否真正表现出双源叠加，后者检查修正。两路输出改变本身不能证明修正算法改变。
 
+## 快速开始 · 只切换激励
+
+在 Windows 启动四端口 N5247B Simulator，使用一个全新的标准 CH1（默认窗口只有 S11、修正关闭、内部触发）。保留现有工作前请先存档。需要 Keysight IO Libraries 和 uv。进入仓库根目录运行以下命令，无需手动建立校准集、导入文件或创建迹线。
+
+```powershell
+uv run experiments/true_mode/setup_traces.py --sim
+```
+
+[脚本](experiments/true_mode/setup_traces.py) 默认使用本机 `TCPIP0::127.0.0.1::hislip0::INSTR`。若本机模拟器使用其他 HiSLIP 编号，可追加 `--visa "TCPIP0::127.0.0.1::hislip1::INSTR"`。将仓库放在英文路径下。脚本使用同目录的 [五点 S4P](experiments/true_mode/true_mode_raw.s4p)，新建一个唯一命名的 Full 4P+，写入并回读下文的九项误差系数。所有比较都使用这一份 CalSet。
+
+1. 启动后已处于**单端、ACT、连续扫描**。看窗口 4 的 M1（1.25 GHz），记录 `Re_D1_over_B1`。
+2. 在终端输入 **`t` 并回车**，程序开启 True Mode，同时保留差模与共模测量，设置两个平衡端口各约 −6.99 dBm。观察同一 Marker 的符号和窗口 2 的两条曲线。首次 iTMSA 若提示 IFMUX Cal，按提示完成并重启应用，再在全新 CH1 运行。
+3. 输入 **`s` 并回车**，返回单端 −10 dBm。确认读数恢复。无需重跑脚本。也可以在 **Meas → Balanced → Topology** 保持 BAL-BAL 和原配对，手动切换两个平衡端口的 True Mode。手动切换时检查每臂功率，并在终端直接按回车刷新读数。
+4. 需要观察修正时，输入 `a`、`m`、`r` 各自切换 ACT、MATC、RESP。输入 `q` 退出程序，模拟器保留当前配置和连续扫描。脚本不执行 Preset，会修改 CH1、全局 Dummy DUT 和 Noise，结束后不会自动恢复。
+
+### 只看这几条迹线
+
+下表为 **ACT、1.25 GHz** 的理想预测。B 和 D 是物理端口 2、4 的接收机，后缀 1、3 是 Source Port 选择号。Tr 编号由仪器分配，终端打印本次对应关系。
+
+| 窗口 | 迹线 | 单端 | True Mode | 观察重点 |
+|---|---|---:|---:|---|
+| 4 | Re_D1_over_B1 | +0.2000 | −1.3333 | 首选。正值变负值，两路输出从同相变为反相 |
+| 4 | Re_B3_over_D3 | +0.4000 | +1.1667 | 共模对照。这里特意取 B3/D3，避开 1 GHz 的零分母 |
+| 2 | B_src1、D_src1 | D 比 B 低 13.98 dB | D 比 B 高 2.50 dB | 两条线的上下顺序互换 |
+| 3 | B_src3、D_src3 | B 比 D 低 7.96 dB | B 比 D 高 1.34 dB | 从仅端口 3 激励切到共模 |
+| 1 | SDD21、SCC21 | −10.03、−4.66 dB | 预计基本不变 | 线性网络对照，不能靠这两条判断双源是否生效 |
+
+窗口 4 用 Equation Editor 对窗口 2、3 的复数迹线做除法，再显示实部。脚本用同一次暂停扫描的 SDATA 独立复算。若方程不可用或显示与复算不一致，直接看窗口 2 及终端的 D1/B1。若 1 GHz 自检提示失败，先排查双源激励与接收机映射。
+
+**区分激励变化与修正变化**可再做两次按键对照。先 `s → a → m`，再 `t → a → m`。看窗口 4 第一条曲线 M2（1.50 GHz），单端预期 +0.18 → +0.20，真差模预期 −1.20 → −1.3333。两组修正比均为 1/0.9 时，输出虽有变化，本例的负载修正量相同。切 `a → r` 时看 M3（1.75 GHz），预测该比值的幅度加倍。以下手动步骤供排障或独立复核。
+
+不带 `--sim` 只打印预览。离线运行 `uv run python experiments/true_mode/test_setup_traces.py` 可用模拟应答检查配置和切换流程，不代表已在 Keysight 固件上运行。出现错误时查看脚本目录的 `panel_*.log`，该日志仅供本地调试。相关接口见 Keysight [平衡测量示例](https://helpfiles.keysight.com/csg/NA520xA/Programming/GPIB_Example_Programs/Create_a_Balanced_Measurement_using_SCPI.htm)、[平衡端口开关](https://helpfiles.keysight.com/csg/NA520xA/Programming/GP-IB_Command_Finder/Calculate/FSimulatorBalun.htm)和[迹线方程](https://helpfiles.keysight.com/csg/NA520xA/Programming/GP-IB_Command_Finder/Calculate/Equation.htm)。
+
 ## 1. 测什么
 
 固定 BAL1 = (1+, 3−)，BAL2 = (2+, 4−)。B 对应物理端口 2，D 对应物理端口 4。对每一种修正模式，取同一激励、同一次完整扫描中两条**非比值**迹线 B、D 的复数修正值，计算 $Q=b_4/b_2=D/B$。保留符号和相位。
