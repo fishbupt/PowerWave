@@ -1,0 +1,28 @@
+! Synthetic single-ended raw matrices, not measured data. Physical ports 1 2 3 4.
+! Four rows per frequency, columns are incident ports.
+# GHz S RI R 50
+! F0: independent arms
+1.00  0 0   0.45 0  0 0   0 0
+      0.45 0  0 0   0 0   0 0
+      0 0   0 0   0 0   0.45 0
+      0 0   0 0   0.45 0  0 0
+! F1: cross paths
+1.25  0 0   0.45 0  0 0   0.09 0
+      0.45 0  0.4 0  0.18 0  0 0
+      0 0   0.18 0  0 0   0.45 0
+      0.09 0  0 0   0.45 0  0 0
+! F2: same corrected S as F1, port 2 mismatch
+1.50  0.05625 0  0.5 0  0.0225 0  0.09 0
+      0.5 0  0.44444444444444 0  0.2 0  0 0
+      0.0225 0  0.2 0  0.009 0  0.45 0
+      0.09 0  0 0  0.45 0  0 0
+! F3: identical raw S as F1, different b2 response term in CalSet
+1.75  0 0   0.45 0  0 0   0.09 0
+      0.45 0  0.4 0  0.18 0  0 0
+      0 0   0.18 0  0 0   0.45 0
+      0.09 0  0 0   0.45 0  0 0
+! F4: port 1 mismatch and S11 = 0.5
+2.00  0.55555555555556 0  0.5 0  0 0  0.1 0
+      0.5 0  0.045 0  0.18 0  0.009 0
+      0 0  0.18 0  0 0  0.45 0
+      0.1 0  0.009 0  0.45 0  0.0018 0
