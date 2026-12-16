@@ -1,6 +1,10 @@
 # PW02–PW04 · 非单位跟踪误差项
 
-**目标**　在固定原始波量的情况下，区分两个可能的 ACT 计算方式。假设 A 对各接收机分别使用 ResponseTracking。假设 B 用 a1 的 ResponseTracking 确定绝对尺度，再借助 ReflectionTracking 和 TransmissionTracking 计算 b1、b2。允许实际数据表现出混合行为。以下都是待验证假设。
+**目标**　在固定原始波量的情况下，区分两个可能的 ACT 计算方式。假设 A 对各接收机分别使用 ResponseTracking。假设 B 用 a1 的 ResponseTracking 确定绝对尺度，再借助 ReflectionTracking 和 TransmissionTracking 计算 b1、b2。允许实际数据表现出混合行为。下文保留采集前的假设与判据。
+
+## 首轮结果
+
+[采集摘要与分析](results/run01/)中，ACT 的 6 个区分项全部支持假设 B，MATC 的 6 个区分项也得到相同结论。仅有分类摘要，尚缺逐点原始数据。可在仓库根目录运行 `uv run python experiments/PW02_04/check_summary.py` 复查两种假设的标签差异。
 
 ## 执行
 
@@ -77,6 +81,6 @@ PW02_a2 是附加对照。TERM10 和零负载匹配时，ACT 的 a2 可能恒为
 | run.json | 型号、固件、测试设置和校准集名 |
 | io.txt | 本地排障日志，可能含仪器序列号及本机路径，默认忽略 |
 
-实际采集数据按运行目录保存，公开提交前先核对内容。测试脚本使用临时目录和两套人工构造的响应，不产生模拟器实验结论。初版只包含实验计划和离线测试。
+实际采集数据按运行目录保存，公开提交前先核对内容。测试脚本使用临时目录和两套人工构造的响应，不产生模拟器实验结论。已归档的采集摘要与离线合成数据分开管理。
 
 参考 Keysight [CalSet 与 ETERM 设置](https://helpfiles.keysight.com/csg/NA520xA/Programming/GP-IB_Command_Finder/Sense/CorrCset.htm)、[修正模式](https://helpfiles.keysight.com/csg/NA520xA/Programming/GP-IB_Command_Finder/Sense/Sense_Correction.htm)、[模拟器](https://helpfiles.keysight.com/csg/NA520xA/S0_Start/Simulator.htm)。

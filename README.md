@@ -5,9 +5,9 @@
 | 实验 | 条件 | 数据与结果 |
 | --- | --- | --- |
 | PW01 v2 · RESP、ACT 和 MATC | N5247B · A.20.95.05 · TERM10 · 单位跟踪 | [测量数据](PW01_A209505/) · [11 点复算结果](PW01_A209505/comparison_v2.csv) · [理论预测](predictions.csv) |
-| [PW02 · 接收机响应跟踪](experiments/PW02_04/) | 逐个改变 a1、b1、a2、b2 的 ResponseTracking | [实验计划](experiments/PW02_04/plan.csv) · 待采集 |
-| [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | 与 PW02 同次运行 · 待采集 |
-| [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | 与 PW02 同次运行 · 待采集 |
+| [PW02 · 接收机响应跟踪](experiments/PW02_04/) | 逐个改变 a1、b1、a2、b2 的 ResponseTracking | [采集摘要](experiments/PW02_04/results/run01/summary.csv) · [结论](experiments/PW02_04/results/run01/) |
+| [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
+| [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 
 ## PW02–PW04 联合采集
 
