@@ -110,16 +110,25 @@ class Panel:
                 not re.fullmatch(r"[\w-]+", cat[0]) or self.scpi("DISP:CAT?").lstrip("+") != "1"):
             raise RuntimeError("请使用仅有默认 S11 和一个窗口的独立模拟器会话。")
         self.names["SDD21"] = cat[0]
+        self.firmware = parts[3].strip()
         print(f"N5247B {parts[3]}，本次新建 {self.token}。本地调试日志 {self.log.name}")
+
+    def model(self):
+        return self.expect("SENS1:CORR:MOD?", "TERM10", "TERM8")
 
     def verify_cal(self):
         self.expect(CS + "NAME?", self.token)
         self.expect("SENS1:CORR:STAT?", "1", "ON")
-        self.expect("SENS1:CORR:MOD?", "TERM10")
+        model = self.model()
+        terms = {}
         for key, values in settings().items():
             got = vector(self.scpi(CS + f'ETERM? "{key}"'))
+            terms[key] = [[v.real, v.imag] for v in got]
             if max(abs(a - b) for a, b in zip(got, values)) > 1e-6:
                 raise RuntimeError(f"{key} 回读不符，暂停比较。")
+
+        self.terms = terms
+        return model
 
     def calibrate(self):
         self.select("SDD21")  # still the stock S11
@@ -202,7 +211,7 @@ class Panel:
                        (1.25, 1.5, 1.75) if n == 1 else ())
         self.scpi("DISP:ARR TILE")
 
-    def setup(self):
+    def prepare(self):
         self.preflight()
         for cmd in ("SENS1:SWE:MODE HOLD", "FORM:DATA ASC", "SENS1:SWE:TYPE LIN",
                     "SENS1:FREQ:STAR 1E9", "SENS1:FREQ:STOP 2E9", "SENS1:SWE:POIN 5",
@@ -213,6 +222,9 @@ class Panel:
         self.expect("*OPC?", "1")
         self.expect("SYST:SIM:DUT:NOIS:STAT?", "0", "OFF")
         self.calibrate()
+
+    def setup(self):
+        self.prepare()
         self.layout()
         self.capture("s", "ACT")
 
@@ -226,6 +238,7 @@ class Panel:
         self.expect("*OPC?", "1")
         if true_mode:
             self.scpi("SOUR1:POW:COUP OFF")
+            self.bal_power = {}
             names = [s.strip(" \"'") for s in self.scpi("SOUR1:CAT?").split(",")]
             for port in (1, 2):
                 for offset in ("PHAS", "POW"):
@@ -233,7 +246,8 @@ class Panel:
                 src = next((x for x in names if re.fullmatch(rf"bal(?:anced)?\s*port\s*{port}", x, re.I)),
                            f"Bal Port {port}")
                 self.scpi(f'SOUR1:POW -6.9897,"{src}"')
-                if abs(float(self.scpi(f'SOUR1:POW? "{src}"')) + 6.9897) > .05:
+                self.bal_power[src] = float(self.scpi(f'SOUR1:POW? "{src}"'))
+                if abs(self.bal_power[src] + 6.9897) > .05:
                     raise RuntimeError(f"{src} 功率回读不符。")
         else:
             self.scpi("SOUR1:POW:COUP ON")
@@ -254,13 +268,15 @@ class Panel:
         wave = self.expect("SENS1:CORR:WAVE?", *WAVES.values())
         return tm, wave
 
-    def report(self, tm, wave):
+    def report(self, tm, wave, model):
         data = {}
         for key in RECEIVERS:
             self.select(key)
             data[key] = vector(self.scpi("CALC1:DATA? SDATA"))
         result = ratios(data)
-        print(f"\n{'True Mode' if tm else '单端逐次激励'}  {wave}  {self.token}  TERM10")
+        print(f"\n{'True Mode' if tm else '单端逐次激励'}  {wave}  {self.token}  {model}")
+        if model != "TERM10":
+            print("当前为 TERM8，仅显示观测值，不能套用 TERM10 预测。")
         print("GHz          D1/B1           B3/D3         |D1|-|B1| (dB)")
         for k, f in enumerate(FREQ):
             a, b = result["Q1"][k], result["Q3inv"][k]
@@ -277,10 +293,10 @@ class Panel:
             except (Rejected, ValueError) as err:
                 print("无法核对方程显示。", err)
         if not tm:
-            self.baseline[wave] = result["Q1"]
-        elif wave in self.baseline:
+            self.baseline[model, wave] = result["Q1"]
+        elif (model, wave) in self.baseline:
             print("1.25 GHz 同修正模式下 D1/B1 的单端基线与本次值：",
-                  self.baseline[wave][1], "→", result["Q1"][1])
+                  self.baseline[model, wave][1], "→", result["Q1"][1])
         expected = (-1, 1) if tm else (0, 0)
         if any(z is None or abs(z - goal) > .02
                for z, goal in zip((result["Q1"][0], result["Q3inv"][0]), expected)):
@@ -299,11 +315,24 @@ class Panel:
         tm, actual = self.status()
         if wave and wave != actual:
             raise RuntimeError(f"预期 {wave}，读到 {actual}")
-        self.scpi("SENS1:SWE:MODE SING")
-        self.expect("*OPC?", "1")
-        self.report(tm, actual)
+        for _ in range(2):
+            before = self.model()
+            self.scpi("SENS1:SWE:MODE SING")
+            self.expect("*OPC?", "1")
+            if self.status() != (tm, actual):
+                raise RuntimeError("单扫过程中激励或波修正状态改变。")
+            after = self.model()
+            if before == after:
+                break
+            print(f"扫描中模型变化 {before} → {after}，丢弃本扫并重扫。")
+        else:
+            raise RuntimeError("扫描中模型反复变化，请运行自动诊断。")
+        self.report(tm, actual, after)
         self.select("SDD21")
         self.scpi("SENS1:SWE:MODE CONT")
+        continuous = self.model()
+        if continuous != after:
+            print(f"恢复连续扫描后模型变为 {continuous}，与上述单扫不同。")
 
     def interact(self):
         while True:
@@ -319,6 +348,11 @@ class Panel:
                 self.capture(wave=WAVES.get(key))
 
 
+def check_address(parser, address):
+    if not re.fullmatch(r"TCPIP\d*::(?:127\.0\.0\.1|localhost)::hislip\d+::INSTR", address, re.I):
+        parser.error("仅支持本机 Simulator 的 HiSLIP 地址。")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sim", action="store_true", help="连接本机四端口 N5247B Simulator")
@@ -330,8 +364,7 @@ def main():
         print("W1 Sdd21/Scc21   W2 B1/D1   W3 B3/D3   W4 Re(D1/B1), Re(B3/D3)")
         print("1.25 GHz ACT 预测：D1/B1 从 +0.2 变为 -1.3333，B3/D3 从 +0.4 变为 +1.1667。")
         return
-    if not re.fullmatch(r"TCPIP\d*::(?:127\.0\.0\.1|localhost)::hislip\d+::INSTR", args.visa, re.I):
-        parser.error("仅支持本机 Simulator 的 HiSLIP 地址。")
+    check_address(parser, args.visa)
     import pyvisa
     with ExitStack() as stack:
         rm = pyvisa.ResourceManager()

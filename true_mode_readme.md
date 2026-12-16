@@ -1,12 +1,69 @@
 # 同一份四端口校准下的单源与真差分激励对照实验
 
-**状态：手动实验方案，尚无仪器采集结果。** 目标环境为 Keysight N5247B 四端口 Simulator、A.20.95.05、标准 S 参数通道 CH1、TERM10。以下数值均为合成网络的理论预测。实验不要求运行 Python，不改动 PW01～PW05 的校准集。
+**状态：已提供自动采集与回放。仓库尚无本轮 Simulator 实测数据。** 目标环境为 Keysight N5247B 四端口 Simulator、A.20.95.05、标准 S 参数通道 CH1、初始请求 TERM10。以下数值均为合成网络的理论预测。手动实验不要求运行 Python，不改动 PW01～PW05 的校准集。
 
 核心问题是，固定四端口 CalSet 和 DUT 后，从逐端口激励切换到双源同时激励，RESP、ACT、MATC 对同一组接收机数据的作用有何变化？
 
 **最快的判断方法**是先看 1 GHz 两路输出是否从反相变为同相，再看 1.5 GHz 的负载修正量。前者检查模拟器是否真正表现出双源叠加，后者检查修正。两路输出改变本身不能证明修正算法改变。
 
-## 快速开始 · 只切换激励
+## 自动验证（推荐）
+
+在独立的 Windows 四端口 N5247B Simulator 中，从默认未校准 CH1、单窗口、仅 S11、内部触发开始。已有手动实验请先保存并回到该初始状态。使用本机 Keysight IO Libraries 和 uv，在英文路径下的仓库根目录执行：
+
+```powershell
+git pull --ff-only
+uv run experiments/true_mode/auto_verify.py --sim
+```
+
+**只运行这一条采集命令，无需先运行 setup_traces.py，也不用手动切换。** 默认地址为 `TCPIP0::127.0.0.1::hislip0::INSTR`，可用 `--visa` 指定其他本机 HiSLIP 编号。脚本只面向模拟器。若首次 iTMSA 触发 IFMUX Cal，按固件提示完成后重启，再用新 CH1 运行。脚本不执行 Preset。它会加载本仓库的五点 Dummy DUT、关闭噪声、新建一份 Full 4P+、配置九个误差项及窗口，正常结束时留在单端 ACT、Hold。保留原有校准集，原通道及全局设置不会自动恢复。
+
+### 先看误差模型何时变化
+
+手动观察到界面显示 8 项，具体切换时机待回读确认。原交互版在单扫前检查 TERM10，并把它写死在打印信息中。本版按实际回读显示。自动版在建立校准集前请求一次 TERM10，随后先按仪器自身的状态完成下列四组。每组都按 RESP、ACT、MATC、ACT 复测（ACT2）完成四次单扫，每次等 `*OPC?` 后在暂停状态读数。
+
+| 阶段 | 固定同一份 CalSet 的操作 | 排查目标 |
+|---|---|---|
+| STD | 只建普通 S 和 B、D 单端接收机迹线 | 检查四端口基础修正及 S4P |
+| SE | 移除本脚本临时创建的标准测量，配置 BAL-BAL，True Mode 关 | 检查平衡拓扑和迹线建立的影响 |
+| TM | 两个平衡端口均打开 True Mode，正向读取差模和共模 | 检查激励切换、接收机映射和修正 |
+| BACK | 关闭 True Mode，重复 SE | 确认误差模型和波量能否恢复 |
+
+[自动采集](experiments/true_mode/auto_verify.py) 在关键配置命令、波模式选择、单扫前后、迹线选择及连续扫描切换时读取 `SENS1:CORR:MOD?`。报告中的命令表示**首次观察到变化的检查点**，无法据此证明固件内部的触发原因。以 CalSet 名称、九项系数、两端 True Mode 状态、端口映射、WAVE 和修正开关回读核对条件。每组平衡测量结束短暂恢复连续扫描再置 Hold，检查手动界面显示时机，连续扫描数据不参与复算。
+
+- 单扫中模型或关键状态改变时，标记原记录并重新单扫一次。若仍不稳定则不用于判定。Keysight [Correction 命令说明](https://helpfiles.keysight.com/csg/NA520xA/Programming/GP-IB_Command_Finder/Sense/Sense_Correction.htm) 提醒从 10 项切换到 8 项后，Hold 中的旧数据可能不准确。
+- 若采集时观察到 TERM8，保留原始轮次，再追加 SE10、TM10、BACK10。每组在设置激励后尝试写 TERM10。后缀 10 表示请求值，实际值看回读。脚本从不主动设置 TERM8，不拟合八项算法。
+- 若模型回读始终是 TERM10，但界面仍显示 8 项，请保留对应通道、选中迹线和 Correction Methods 的截图。此时 SCPI 和界面的差异仍需排查。
+
+### 结果与回放
+
+运行后直接复制终端的汇总，或查看 `experiments/true_mode/runs/<时间戳_随机码>/report.txt`。无需手动读 Marker。优先看模型变化行、各组的四次模型回读、控制项和最后的 ACT 比较结果。
+
+| 输出 | 说明 |
+|---|---|
+| `report.txt` | 模型转变、ACT 重复误差、各频点结果和跨组对照 |
+| `states.csv` | 各动作后的模型检查点，按执行顺序排列 |
+| `observations.csv` | 各次尝试的分子、分母 RDATA 和 SDATA 复数、复比值、条件预测及屏幕方程偏差 |
+| `events.jsonl` | 含 S 参数、接收机读数、状态和误差项的离线回放输入 |
+| `share.zip` | 以上四个文件的本地压缩包，未包含 `io.txt`。公开前仍应检查内容 |
+| `io.txt` | 本机排错用完整 SCPI 过程，可能含机器路径，不提交 |
+
+[分析程序](experiments/true_mode/analyze.py) 使用同一次单扫的复数 SDATA。两列分别采用 D1/B1 和 **B3/D3**，后者与手动表中 SE3、CM 的 D/B 互为倒数，避开 1 GHz 零分母。F0、F1 列直接显示 ACT 比值。F2、F4 显示 MATC 与 ACT 两个比值之商，F3 显示 RESP 与 ACT 之商。F4 在满足条件时再比较保留实际驱动与退回源波两种候选。以下判据仅用于无噪声仿真初筛。
+
+- `FINISHED` 表示采集流程结束。`CONTROLS_OK` 仅表示 ACT 跨组对照条件通过。逐点看 `FIT` 和 `DEVIATION`，两者限当前候选模型。复数偏差门限 0.001，F0 映射门限 0.02。
+- `TERM8_OBS_ONLY` 只记录观测，不套用 TERM10 公式。`MIXED_OR_INVALID` 或 `INCONCLUSIVE` 表示状态、数据或对照不满足要求，不能归因于真差分算法。`TERM10_REJECTED` 表示重设命令被拒绝。
+- `F0_MAPPING` 表示基础激励或输出映射不符。`S_CONTROL` 表示修正后 S 参数不符合目标。`REPEAT` 表示 ACT 两轮修正或原始比值不可复现。`RAW_CHANGED_OR_MISSING` 表示原始相对幅相或单路幅度变化超限，或缺少可比原始数据。`DISPLAY_MISMATCH` 表示屏幕方程与接收机复算不一致。
+- 若运行中断，已写入的扫描仍会保留。`INCOMPLETE` 仅供排障。结果默认保存在本机，不自动上传。
+
+```powershell
+uv run experiments/true_mode/auto_verify.py --plan
+uv run experiments/true_mode/auto_verify.py --replay "experiments/true_mode/runs/本次目录名"
+uv run python -m unittest discover -s experiments/true_mode
+```
+
+回放会重新生成报告和两份 CSV，保留采集时的原始事件及压缩包。离线测试使用合成应答，不代表目标固件已验证。
+
+
+## 交互观察 · 只切换激励
 
 在 Windows 启动四端口 N5247B Simulator，使用一个全新的标准 CH1（默认窗口只有 S11、修正关闭、内部触发）。保留现有工作前请先存档。需要 Keysight IO Libraries 和 uv。进入仓库根目录运行以下命令，无需手动建立校准集、导入文件或创建迹线。
 

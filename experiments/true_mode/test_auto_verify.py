@@ -1,0 +1,148 @@
+"""Synthetic offline fixtures for the capture protocol and analysis gates."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import tempfile
+from unittest import TestCase, main
+from zipfile import ZipFile
+from unittest.mock import patch
+
+import analyze
+import auto_verify as run
+import setup_traces as ui
+from test_setup_traces import FakeVNA
+
+
+class Simulator(FakeVNA):
+    def __init__(self, fault=""):
+        super().__init__()
+        self.fault = fault
+        self.state[run.MODEL] = "TERM10"
+        self.state[ui.TM] = "OFF"
+        self.singles = 0
+
+    def write(self, cmd):
+        if self.fault == "locked" and cmd == run.MODEL+" TERM10" and self.state[ui.TM] == "ON":
+            self.error = -221
+            return
+        super().write(cmd)
+        if cmd == run.SWEEP+"SING":
+            self.singles += 1
+            if self.singles == 9 and self.fault == "sweep":
+                self.state[run.MODEL] = "TERM8"
+        if cmd == ui.TM+" ON" and self.fault == "locked":
+            self.state[run.MODEL] = "TERM8"
+        if self.fault == "layout" and cmd == ui.BAL+"DEV BBAL":
+            self.state[run.MODEL] = "TERM8"
+        if self.fault == "cont" and cmd == run.SWEEP+"CONT":
+            self.state[run.MODEL] = "TERM8"
+        if self.fault == "abort" and self.singles == 4 and cmd == ui.BAL+"DEV BBAL":
+            self.error = -221
+
+    def query(self, cmd):
+        if cmd in ("SOUR1:POW1?", "SOUR1:POW3?"):
+            return "-10"
+        if cmd == "CALC1:CORR:STAT?":
+            return "1"
+        if cmd not in ("CALC1:DATA? SDATA", "CALC1:DATA? RDATA", "CALC1:DATA? FDATA"):
+            return super().query(cmd)
+        raw = "RDATA" in cmd
+        tm = self.state[ui.TM] == "ON" and self.fault != "single"
+        wave = self.state["SENS1:CORR:WAVE"]
+        k = self.sel[12:] if self.sel.startswith("TM") else (
+            "S11" if ui.BAL+"DEV" not in self.state else "SDD21")
+        s = {"S11": [0,0,0,0,.5], "S22": [0,.4,.4,.4,0], "S21": [.45]*5, "S43": [.45]*5,
+             "S23": [0]+[.18]*4, "S41": [0]+[.09]*4, "SDD21": [.45]+[.315]*4,
+             "SCC21": [.45]+[.585]*4}
+        u, v = ((1, -1) if tm else (1, 0)) if k.endswith("1") else ((1, 1) if tm else (0, 1))
+        b = [.45*u] + [.45*u+.18*v]*4
+        d = [.45*v] + [.09*u+.45*v]*4
+        if wave != "MATC" or raw or (self.fault == "load" and tm):
+            b[2] /= .9
+        if wave == "RESP" and not raw:
+            b[3] /= 2
+        if raw and self.fault == "power" and tm and wave == "MATC":
+            b[2] *= 1.2
+            d[2] *= 1.2
+        if k in ui.RATIOS:
+            p, q = (d,b) if k == "Q1" else (b,d)
+            if self.fault == "display":
+                return "0,0,0,0,0"
+            return ",".join(str(x/y) for x,y in zip(p,q))
+        result = s[k] if k in s else (b if k.startswith("B") else d)
+        return ",".join(f"{x},0" for x in result)
+
+
+class TestAuto(TestCase):
+    def run_case(self, fault=""):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)/"run"
+        self.vna = Simulator(fault)
+        with redirect_stdout(StringIO()), patch("auto_verify.time.sleep"):
+            run.acquire(self.vna, self.path)
+        self.events = [json.loads(x) for x in (self.path/"events.jsonl").read_text().splitlines()]
+        self.scans = [s for s in self.events if s["event"] == "scan"]
+        return (self.path/"report.txt").read_text()
+
+    def test_nominal_and_replay(self):
+        report = self.run_case()
+        self.assertIn("CONTROLS_OK", report)
+        self.assertNotIn("DEVIATION", report)
+        self.assertIn("F1=-1.33333[FIT]", report)
+        self.assertIn("F2=1.11111[FIT]", report)
+        self.assertIn("F3=2[FIT]", report)
+        self.assertIn("source-only error=0.306667", report)
+        self.assertEqual(len(self.scans), 16)
+        self.assertEqual(sum("CRE:DEF" in c for c in self.vna.writes), 1)
+        self.assertEqual(len((self.path/"observations.csv").read_text().splitlines()), 161)
+        self.assertEqual(self.vna.state["SENS1:SWE:MODE"], "HOLD")
+        with ZipFile(self.path/"share.zip") as z:
+            self.assertNotIn("io.txt", z.namelist())
+            self.assertNotIn(str(ui.DUT), z.read("events.jsonl").decode())
+        with redirect_stdout(StringIO()):
+            analyze.report(self.path)
+        self.assertEqual(report, (self.path/"report.txt").read_text())
+
+    def test_forced_eight_not_mixed(self):
+        report = self.run_case("locked")
+        self.assertIn("TERM10_REJECTED", report)
+        self.assertIn("TERM8_OBS_ONLY", report)
+        self.assertIn("INCONCLUSIVE", report)
+        self.assertNotIn("CONTROLS_OK", report)
+        self.assertNotIn(run.MODEL+" TERM8", self.vna.writes)
+        self.assertEqual(len(self.scans), 28)
+
+    def test_model_change_during_sweep(self):
+        report = self.run_case("sweep")
+        self.assertIn("MODEL_CHANGED", report)
+        self.assertEqual(self.scans[9]["attempt"], 2)
+        self.assertIn("SE10/TM10/BACK10 ACT comparison: CONTROLS_OK", report)
+
+    def test_transitions(self):
+        for fault, action in [("layout", "DEV BBAL"), ("cont", "MODE CONT")]:
+            with self.subTest(fault=fault):
+                report = self.run_case(fault)
+                self.assertIn(action+" TERM10 -> TERM8", report)
+
+    def test_nonideal_data(self):
+        for fault, expected in [("single", "F0_MAPPING"), ("load", "DEVIATION"),
+                                ("power", "RAW_CHANGED_OR_MISSING")]:
+            with self.subTest(fault=fault):
+                self.assertIn(expected, self.run_case(fault))
+
+    def test_display_independent(self):
+        report = self.run_case("display")
+        self.assertIn("DISPLAY_MISMATCH", report)
+        self.assertIn("F1=-1.33333[FIT]", report)
+
+    def test_partial_results(self):
+        with self.assertRaises(ui.Rejected):
+            self.run_case("abort")
+        self.assertIn("INCOMPLETE", (self.path/"report.txt").read_text())
+        self.assertTrue((self.path/"share.zip").exists())
+
+
+if __name__ == "__main__":
+    main()

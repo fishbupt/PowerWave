@@ -12,3 +12,6 @@ __pycache__/
 # SCPI traces can contain serial numbers and local paths.
 io.txt
 *.log
+
+# Local simulator runs. Publish only reviewed, anonymized results.
+/experiments/true_mode/runs/
