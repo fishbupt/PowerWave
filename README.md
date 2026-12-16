@@ -5,8 +5,20 @@
 | 实验 | 条件 | 数据与结果 |
 | --- | --- | --- |
 | PW01 v2 · RESP、ACT 和 MATC | N5247B · A.20.95.05 · TERM10 · 单位跟踪 | [测量数据](PW01_A209505/) · [11 点复算结果](PW01_A209505/comparison_v2.csv) · [理论预测](predictions.csv) |
+| [PW02 · 接收机响应跟踪](experiments/PW02_04/) | 逐个改变 a1、b1、a2、b2 的 ResponseTracking | [实验计划](experiments/PW02_04/plan.csv) · 待采集 |
+| [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | 与 PW02 同次运行 · 待采集 |
+| [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | 与 PW02 同次运行 · 待采集 |
 
-## 快速开始
+## PW02–PW04 联合采集
+
+在安装了 Keysight IO Libraries 的 Windows 电脑上启动 N5247B Simulator，准备未校准的标准 CH1，先确认本机 HiSLIP 地址指向模拟器。详见[设置和结果判读](experiments/PW02_04/README.md)。
+
+```powershell
+uv run python experiments/PW02_04/test_tracking.py
+uv run --with pyvisa python experiments/PW02_04/run.py --sim
+```
+
+## PW01 快速开始
 
 安装 Python 3.10+ 和 uv 后，在终端运行以下命令。离线测试包含故意引入的异常数据，正常结束时会打印 `Offline checks passed`。
 
