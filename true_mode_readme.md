@@ -1,10 +1,35 @@
 # 同一份四端口校准下的单源与真差分激励对照实验
 
-**状态：已提供自动采集与回放。仓库尚无本轮 Simulator 实测数据。** 目标环境为 Keysight N5247B 四端口 Simulator、A.20.95.05、标准 S 参数通道 CH1、初始请求 TERM10。以下数值均为合成网络的理论预测。手动实验不要求运行 Python，不改动 PW01～PW05 的校准集。
+**首轮 Simulator 采集完成。单端对照通过，真差分算法仍无法判定。** 目标环境为 Keysight N5247B 四端口 Simulator、A.20.95.05、标准 S 参数通道 CH1、初始请求 TERM10。下文区分首轮观测与合成网络的理论预测。手动实验不要求运行 Python，不改动 PW01～PW05 的校准集。
 
 核心问题是，固定四端口 CalSet 和 DUT 后，从逐端口激励切换到双源同时激励，RESP、ACT、MATC 对同一组接收机数据的作用有何变化？
 
 **最快的判断方法**是先看 1 GHz 两路输出是否从反相变为同相，再看 1.5 GHz 的负载修正量。前者检查模拟器是否真正表现出双源叠加，后者检查修正。两路输出改变本身不能证明修正算法改变。
+
+## 首轮观测与离线定位
+
+[首轮终端报告](experiments/true_mode/results/A209505_TMC85DB81830/report.txt) 来自 N5247B Simulator A.20.95.05 的 CH1，使用同一份 Full 4P+ CalSet `TMC85DB81830` 和下文的五点 DUT。本次仅归档用户提供的汇总，原始复数和通信日志留在采集电脑上。报告由 [7bb18af 版本](https://github.com/fishbupt/PowerWave/tree/7bb18aff0a9e0effcd27785a4fa6db95c5aeac32/experiments/true_mode) 生成。
+
+- STD、SE、SE10、BACK10 均为 TERM10，控制项通过。仅建立 BAL-BAL 拓扑时没有观察到模型切换。两次开启 BPOR1 真模式后均首次读到 TERM8。第一次关闭后 BACK 仍为 TERM8。第二轮从 TERM10 关闭时也观察到 TERM8，显式重设后 BACK10 恢复。
+- TM10 四次均回读 TERM10，SDD21 四次均被标为无效，MATC 的四条接收机 SDATA 也被标为无效。旧版每次校验整条五点曲线，任一点异常、长度不符或 SCPI 拒绝均可触发标记。仅凭汇总无法确定坏点个数和位置。
+- F0 的两路在输入侧互相独立，输出为 B = 0.45 a1、D = 0.45 a3。理想差模下 D1/B1 = −1，理想共模下 B3/D3 = +1。TM、TM10 的 ACT 都给出 (0, 0)，F1 也都为 (0.2, 0.4)，符合逐端口激励特征。由此无法确认当前接收机读数反映了同一次双源激励。TM 的 F2 和 F4 异常值不用于推导功率波公式。
+- [Keysight iTMSA 的 Receiver Measurements](https://helpfiles.keysight.com/csg/NA520xA/Applications/iTMSA.htm) 说明 BAL1 的差模、共模非比值测量分别选 Source Port 1、3。此处需要进一步核实模拟器和当前 b2、b4 测量定义是否表现出对应的叠加关系。
+
+在原采集电脑的仓库根目录执行以下只读诊断。也可将 CalSet 名称换成本次运行目录。脚本不连接仪器，不改动现有文件。
+
+```powershell
+uv run python .\experiments\true_mode\diagnose.py TMC85DB81830
+```
+
+[诊断脚本](experiments/true_mode/diagnose.py) 从 events.jsonl 对照 ACT 的 RDATA、SDATA。每个括号依次为 D1/B1、B3/D3。按 F0 和 F1 四个复比值与理论值的绝对偏差均不超过 0.02 作初筛，标签只描述数据特征，不改变原报告的有效性判定。
+
+| 观测 | 优先排查 |
+|---|---|
+| TM 的 RDATA 和 SDATA 都是 SE_LIKE | 检查源索引、接收机定义及 Simulator 双源叠加，暂缓拟合修正公式 |
+| RDATA 为 DM_CM_LIKE，SDATA 为 SE_LIKE | 原始读数出现预期叠加，检查修正后数据和测量映射 |
+| OTHER 或 UNAVAILABLE | 检查幅相、分母、缺失数据及拓扑 |
+
+脚本还会对照方程显示值和复算分母。对无效曲线，仅在本地 io.txt 与事件中的选择顺序、查询类型和有效数据匹配时才报告异常点或 SCPI 错误码。缺少 io.txt 仍可查看比值。通信日志可能包含本机路径，无需公开。
 
 ## 自动验证（推荐）
 
@@ -21,7 +46,7 @@ uv run experiments/true_mode/auto_verify.py --sim
 
 ### 先看误差模型何时变化
 
-手动观察到界面显示 8 项，具体切换时机待回读确认。原交互版在单扫前检查 TERM10，并把它写死在打印信息中。本版按实际回读显示。自动版在建立校准集前请求一次 TERM10，随后先按仪器自身的状态完成下列四组。每组都按 RESP、ACT、MATC、ACT 复测（ACT2）完成四次单扫，每次等 `*OPC?` 后在暂停状态读数。
+首轮回读确认了模型变化，见上文。原交互版在单扫前检查 TERM10，并把它写死在打印信息中。本版按实际回读显示。自动版在建立校准集前请求一次 TERM10，随后先按仪器自身的状态完成下列四组。每组都按 RESP、ACT、MATC、ACT 复测（ACT2）完成四次单扫，每次等 `*OPC?` 后在暂停状态读数。
 
 | 阶段 | 固定同一份 CalSet 的操作 | 排查目标 |
 |---|---|---|

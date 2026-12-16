@@ -9,6 +9,7 @@ from zipfile import ZipFile
 from unittest.mock import Mock, patch
 
 import analyze
+import diagnose
 import auto_verify as run
 import setup_traces as ui
 from test_setup_traces import FakeVNA
@@ -56,6 +57,8 @@ class Simulator(FakeVNA):
             # No response means the VISA query blocks before SYST:ERR? can run.
             self.error = 105
             raise TimeoutError(f"{k} RDATA unavailable")
+        if self.fault == "point" and tm and not raw and k == "SDD21":
+            return "0.45,0,0.315,0,9.91E37,0,0.315,0,0.315,0"
         s = {"S11": [0,0,0,0,.5], "S22": [0,.4,.4,.4,0], "S21": [.45]*5, "S43": [.45]*5,
              "S23": [0]+[.18]*4, "S41": [0]+[.09]*4, "SDD21": [.45]+[.315]*4,
              "SCC21": [.45]+[.585]*4}
@@ -179,6 +182,31 @@ class TestAuto(TestCase):
         report = self.run_case("display")
         self.assertIn("DISPLAY_MISMATCH", report)
         self.assertIn("F1=-1.33333[FIT]", report)
+
+    def test_point_diagnostics(self):
+        report = self.run_case("point")
+        self.assertIn("INCONCLUSIVE", report)
+        output = StringIO()
+        folder = diagnose.locate(self.vna.cal, self.path.parent)
+        with redirect_stdout(output):
+            diagnose.diagnose(folder)
+        self.assertIn("TM ACT#1 SDD21 SDATA invalid=F2(1.5GHz)", output.getvalue())
+        self.assertIn("RDATA F0=(-1,1) F1=(-1.33333,1.16667) DM_CM_LIKE", output.getvalue())
+        self.assertIn("SDATA F0=(0,0) F1=(0.2,0.4) SE_LIKE", output.getvalue())
+        self.assertEqual(report, (folder/"report.txt").read_text())
+        io = folder/"io.txt"
+        io.write_text(io.read_text(encoding="utf-8").replace("9.91E37", "NaN"), encoding="utf-8")
+        self.assertIn("F2(1.5GHz)", diagnose.invalid_details(io, self.scans, self.vna.cal)[0])
+        io.write_text("", encoding="utf-8")
+        self.assertIn("mismatch", diagnose.invalid_details(io, self.scans, self.vna.cal)[0])
+        io.unlink()
+        self.assertIn("missing", diagnose.invalid_details(io, self.scans, self.vna.cal)[0])
+
+    def test_display_diagnostics(self):
+        self.run_case("display")
+        with redirect_stdout(StringIO()) as output:
+            diagnose.diagnose(self.path)
+        self.assertIn("TM MATC Q1 F0 q=-1 display=0 denominator=0.45", output.getvalue())
 
     def test_partial_results(self):
         with self.assertRaises(ui.Rejected):
