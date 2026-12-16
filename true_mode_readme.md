@@ -17,6 +17,8 @@ uv run experiments/true_mode/auto_verify.py --sim
 
 **只运行这一条采集命令，无需先运行 setup_traces.py，也不用手动切换。** 默认地址为 `TCPIP0::127.0.0.1::hislip0::INSTR`，可用 `--visa` 指定其他本机 HiSLIP 编号。脚本只面向模拟器。若首次 iTMSA 触发 IFMUX Cal，按固件提示完成后重启，再用新 CH1 运行。脚本不执行 Preset。它会加载本仓库的五点 Dummy DUT、关闭噪声、新建一份 Full 4P+、配置九个误差项及窗口，正常结束时留在单端 ACT、Hold。保留原有校准集，原通道及全局设置不会自动恢复。
 
+**混合模式数据读取。** SDD21、SCC21 只查询 `CALC1:DATA? SDATA`。N5247B Simulator A.20.95.05 的一次 SE / RESP 采集中，SDD21 的五点 SDATA 已返回，随后 RDATA 查询没有返回值，同一时段仪器记录了 105（Requested data not available）。混合模式控制项只需要 SDATA。STD 的单端 S 参数及各组 B、D 接收机仍读取 SDATA 和 RDATA，方程迹线读取 FDATA。若旧版在这里等待，先结束旧采集，恢复默认未校准 CH1 后再用新版重新运行。
+
 ### 先看误差模型何时变化
 
 手动观察到界面显示 8 项，具体切换时机待回读确认。原交互版在单扫前检查 TERM10，并把它写死在打印信息中。本版按实际回读显示。自动版在建立校准集前请求一次 TERM10，随后先按仪器自身的状态完成下列四组。每组都按 RESP、ACT、MATC、ACT 复测（ACT2）完成四次单扫，每次等 `*OPC?` 后在暂停状态读数。

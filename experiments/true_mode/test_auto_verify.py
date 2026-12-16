@@ -52,6 +52,10 @@ class Simulator(FakeVNA):
         wave = self.state["SENS1:CORR:WAVE"]
         k = self.sel[12:] if self.sel.startswith("TM") else (
             "S11" if ui.BAL+"DEV" not in self.state else "SDD21")
+        if self.fault == "no_mixed_raw" and raw and k in ("SDD21", "SCC21"):
+            # No response means the VISA query blocks before SYST:ERR? can run.
+            self.error = 105
+            raise TimeoutError(f"{k} RDATA unavailable")
         s = {"S11": [0,0,0,0,.5], "S22": [0,.4,.4,.4,0], "S21": [.45]*5, "S43": [.45]*5,
              "S23": [0]+[.18]*4, "S41": [0]+[.09]*4, "SDD21": [.45]+[.315]*4,
              "SCC21": [.45]+[.585]*4}
@@ -139,6 +143,19 @@ class TestAuto(TestCase):
         self.assertNotIn("CONTROLS_OK", report)
         self.assertNotIn(run.MODEL+" TERM8", self.vna.writes)
         self.assertEqual(len(self.scans), 28)
+
+    def test_mixed_mode_without_raw_data(self):
+        report = self.run_case("no_mixed_raw")
+        self.assertIn("CONTROLS_OK", report)
+        self.assertEqual(len(self.scans), 16)
+        for scan in self.scans:
+            traces = scan["traces"]
+            for name in run.SINGLE if scan["stage"] == "STD" else run.MIXED:
+                self.assertEqual(len(traces[name]["SDATA"]), 5)
+                self.assertEqual("RDATA" in traces[name], scan["stage"] == "STD")
+            for name in ui.RECEIVERS:
+                for kind in ("SDATA", "RDATA"):
+                    self.assertEqual(len(traces[name][kind]), 5)
 
     def test_model_change_during_sweep(self):
         report = self.run_case("sweep")

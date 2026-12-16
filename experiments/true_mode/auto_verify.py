@@ -113,13 +113,18 @@ class Auto(ui.Panel):
 
     def signals(self, standard):
         values, flags = {}, []
+        context = self.context
         for key in (*(SINGLE if standard else MIXED), *ui.RECEIVERS):
+            self.context = f"{context} {key}"
             self.select(key)
             trace = values[key] = {"model": self.probe("select " + key)}
             trace["corrected"] = self.scpi("CALC1:CORR:STAT?").lstrip("+").upper()
             if trace["corrected"] not in ("1", "ON"):
                 flags.append(key + "_CORR_OFF")
-            for kind in ("SDATA", "RDATA"):
+            # The N5247B simulator can report +105 without a query response for
+            # mixed-mode RDATA. Only corrected S is needed for these controls.
+            kinds = ("SDATA",) if key in MIXED else ("SDATA", "RDATA")
+            for kind in kinds:
                 try:
                     v = ui.vector(self.scpi("CALC1:DATA? " + kind))
                     trace[kind] = [[x.real, x.imag] for x in v]
@@ -127,6 +132,7 @@ class Auto(ui.Panel):
                     trace[kind] = None
                     flags.append(key + "_" + kind + "_INVALID")
         for key in sorted(self.eq):
+            self.context = f"{context} {key}"
             self.select(key)
             try:
                 v = [float(x) for x in self.scpi("CALC1:DATA? FDATA").split(",")]
@@ -141,6 +147,7 @@ class Auto(ui.Panel):
                         flags.append(key + "_DISPLAY_MISMATCH")
             except (ui.Rejected, ValueError):
                 flags.append(key + "_DISPLAY_INVALID")
+        self.context = context
         return values, flags
 
     def block(self, name, true_mode=False, retry10=False):
