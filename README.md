@@ -8,7 +8,7 @@
 | [PW02 · 接收机响应跟踪](experiments/PW02_04/) | 逐个改变 a1、b1、a2、b2 的 ResponseTracking | [采集摘要](experiments/PW02_04/results/run01/summary.csv) · [结论](experiments/PW02_04/results/run01/) |
 | [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 | [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
-| [PW05 · 联合复数误差项](experiments/PW05/) | TERM10 · 11 轮 · 44 次单扫 | [计划表](experiments/PW05/plan.csv) · 待模拟器采集 |
+| [PW05 · 联合复数误差项](experiments/PW05/) | TERM10 · 11 轮 · 44 次单扫 | [采集报告](experiments/PW05/results/run01/report.txt) · [11/11 通过，仅 PRODUCT 符合](experiments/PW05/results/run01/) |
 
 ## PW05 联合验证
 
