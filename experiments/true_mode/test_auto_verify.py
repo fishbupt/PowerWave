@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from unittest import TestCase, main
 from zipfile import ZipFile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import analyze
 import auto_verify as run
@@ -75,6 +75,32 @@ class Simulator(FakeVNA):
 
 
 class TestAuto(TestCase):
+    def test_wait_message_does_not_send_visa_commands(self):
+        device = Mock()
+        runner = run.Auto(device, StringIO(), StringIO())
+        runner.pending = (100., "SE RESP", "*OPC?")
+        stop = Mock()
+        stop.wait.side_effect = [False, False, False, False, True]
+        with redirect_stdout(StringIO()) as out, patch("auto_verify.time.monotonic", side_effect=[104,105,106,115]):
+            runner.watch(stop)
+        self.assertEqual(out.getvalue().count("*OPC?"), 2)
+        self.assertIn("[SE RESP] 已等待 5 秒", out.getvalue())
+        self.assertFalse(device.mock_calls)
+
+    def test_timeout_after_layout(self):
+        device = Mock()
+        device.query.side_effect = TimeoutError
+        events = StringIO()
+        runner = run.Auto(device, StringIO(), events)
+        runner.stage = "LAYOUT"
+        with redirect_stdout(StringIO()) as out, self.assertRaises(TimeoutError):
+            runner.progress("显示")
+            runner.scpi("DISP:ARR TILE")
+        self.assertIn("SYST:ERR? (after DISP:ARR TILE)", out.getvalue())
+        self.assertIn("TimeoutError", json.loads(events.getvalue())["message"])
+        self.assertIsNone(runner.pending)
+        device.query.assert_called_once_with("SYST:ERR?")
+
     def run_case(self, fault=""):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

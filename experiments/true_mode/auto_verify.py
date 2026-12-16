@@ -9,6 +9,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import sys
+from threading import Event, Thread
 import time
 from uuid import uuid4
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -32,6 +33,41 @@ class Auto(ui.Panel):
         self.last = None
         self.watching = False
         self.observed8 = False
+        self.pending = None
+        self.previous = ""
+        self.context = "START"
+
+    def progress(self, step):
+        self.context = f"{self.stage} {step}"
+        print(f"[{self.context}]", flush=True)
+
+    def io(self, cmd):
+        # The watchdog only reads this snapshot. Only the main thread touches VISA.
+        action = cmd if cmd != "SYST:ERR?" else f"{cmd} (after {self.previous})"
+        self.pending = (time.monotonic(), self.context, action)
+        try:
+            return super().io(cmd)
+        except Exception as exc:
+            print(f"[{self.context}] {action}  {type(exc).__name__}", flush=True)
+            self.save("notice", message=f"{self.context} {action.split()[0]} {type(exc).__name__}")
+            raise
+        finally:
+            self.pending = None
+            if cmd != "SYST:ERR?":
+                self.previous = cmd
+
+    def watch(self, stop):
+        last = None
+        while not stop.wait(1):
+            current = self.pending
+            if current is None:
+                continue
+            start, context, action = current
+            elapsed = int(time.monotonic() - start)
+            tick = (start, elapsed // 15)
+            if elapsed >= 5 and tick != last:
+                print(f"[{context}] 已等待 {elapsed} 秒  {action}", flush=True)
+                last = tick
 
     def save(self, kind, **values):
         print(json.dumps(dict(event=kind, stage=self.stage, **values),
@@ -109,6 +145,7 @@ class Auto(ui.Panel):
 
     def block(self, name, true_mode=False, retry10=False):
         self.stage = name
+        self.progress("准备激励和校准状态")
         standard = name == "STD"
         self.scpi(SWEEP + "HOLD")
         self.expect("*OPC?", "1")
@@ -132,6 +169,7 @@ class Auto(ui.Panel):
         self.save("block", power_dBm=power, catalog=self.scpi("CALC1:PAR:CAT:EXT?"),
                   true_mode=true_mode, retry10=retry10)
         for label in PLAN:
+            self.progress(f"{label} 设置波修正")
             request = label.removesuffix("2")
             try:
                 self.scpi(WAVE+request)
@@ -140,10 +178,12 @@ class Auto(ui.Panel):
                 continue
             for attempt in (1, 2):
                 before = self.state(standard)
+                self.progress(f"{label} 第 {attempt} 次单扫")
                 self.scpi(SWEEP+"SING")
                 at_trigger = self.last
                 self.expect("*OPC?", "1")
                 at_done = self.last
+                self.progress(f"{label} 读取状态和迹线")
                 after = self.state(standard)
                 samples, flags = self.signals(standard)
                 final = self.state(standard)
@@ -166,6 +206,7 @@ class Auto(ui.Panel):
                 if not {"MODEL_CHANGED", "STATE_CHANGED"}.intersection(flags):
                     break
         if not standard:
+            self.progress("检查连续扫描与 Hold")
             # Reproduce the old panel's transition without using continuous data.
             self.select("SDD21")
             self.scpi(SWEEP+"CONT")
@@ -177,6 +218,7 @@ class Auto(ui.Panel):
     def run(self):
         self.prepare()
         self.stage = "SINGLE_ENDED"
+        self.progress("创建单端迹线")
         self.names["S11"] = self.names["SDD21"]
         # Keep only the default S11 when entering the original panel layout.
         for key in SINGLE[1:]:
@@ -184,11 +226,14 @@ class Auto(ui.Panel):
         for key, param in ui.RECEIVERS.items():
             self.define(key, param)
         self.block("STD")
+        self.progress("清理临时单端迹线")
         self.select("S11")
         for key in (*SINGLE[1:], *ui.RECEIVERS):
             self.scpi(f"CALC1:PAR:DEL '{self.names.pop(key)}'")
         self.stage = "LAYOUT"
+        self.progress("配置平衡拓扑及显示")
         self.layout()
+        self.progress("窗口和迹线配置完成")
         self.block("SE")
         self.block("TM", True)
         self.block("BACK")
@@ -206,12 +251,17 @@ def acquire(device, folder):
     with (folder/"io.txt").open("x", encoding="utf-8") as log, \
          (folder/"events.jsonl").open("x", encoding="utf-8") as events:
         runner = Auto(device, log, events)
+        stop = Event()
+        watcher = Thread(target=runner.watch, args=(stop,), daemon=True)
+        watcher.start()
         try:
             runner.run()
         except Exception as err:
             runner.save("abort", reason=type(err).__name__)
             raise
         finally:
+            stop.set()
+            watcher.join()
             analyze.report(folder)
             with ZipFile(folder/"share.zip", "w", ZIP_DEFLATED) as archive:
                 for name in ("report.txt", "states.csv", "observations.csv", "events.jsonl"):
