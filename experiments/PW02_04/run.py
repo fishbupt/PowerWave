@@ -8,15 +8,21 @@ from math import isfinite
 from pathlib import Path
 from uuid import uuid4
 
-from model import (BLOCKS, FREQ, HERE, MODES, PARAMS, PROBES, UNITY, analyze,
-                   plan, vector_file)
+if __package__:
+    from . import model
+else:
+    import model
+
+# Both experiment suites use the same CH1 sweep, parameter order and 16 TERM10 terms.
+FREQ, MODES, PARAMS, UNITY = model.FREQ, model.MODES, model.PARAMS, model.UNITY
 
 CSET = "SENS1:CORR:CSET:"
 DEFAULT_ADDRESS = "TCPIP0::127.0.0.1::hislip0::INSTR"
 
 
 class Session:
-    def __init__(self, device, log, token):
+    def __init__(self, device, log, token, experiment=model):
+        self.experiment = experiment
         self.device = device
         self.log = log
         self.token = token
@@ -56,8 +62,8 @@ class Session:
         return tuple(complex(*a[i:i+2]) for i in range(0, len(a), 2))
 
     def setup(self):
-        path = HERE/"tracking.s2p"
-        if path.read_text(encoding="ascii") != vector_file():
+        path = self.experiment.HERE/"tracking.s2p"
+        if path.read_text(encoding="ascii") != self.experiment.vector_file():
             raise ValueError("tracking.s2p differs from the experiment definition")
         parts = self.query("*IDN?").split(",")
         self.check()
@@ -87,13 +93,13 @@ class Session:
             raise ValueError(f"Missing CalSet terms: {missing}")
         return {"model": parts[1], "firmware": parts[3], "channel": 1, "source": 1,
                 "mode": "TERM10", "nominal_dBm": -10, "calset": self.token,
-                "origin": "N5247B Simulator", "blocks": list(BLOCKS)}
+                "origin": "N5247B Simulator", "blocks": list(self.experiment.BLOCKS)}
 
     def configure(self, previous, block, writer):
-        expected = plan(block)
-        changed = [k for k in PROBES.values() if previous[k] != expected[k]]
-        # Reset the previous term before applying the next independent perturbation.
-        changed.sort(key=lambda k: k == PROBES.get(block))
+        expected = self.experiment.plan(block)
+        changed = [k for k in UNITY if previous[k] != expected[k]]
+        # Restore terms that return to unity before writing new perturbations.
+        changed.sort(key=lambda k: expected[k] != (UNITY[k],)*len(FREQ))
         for key in changed:
             self.own()
             pairs = ",".join(f"{z.real},{z.imag}" for z in expected[key])
@@ -133,12 +139,12 @@ class Session:
                 writer.writerow([block, mode, param, f, r.real, r.imag, y.real, y.imag])
 
 
-def acquire(device, folder, token):
+def acquire(device, folder, token, experiment=model):
     folder.mkdir(parents=True, exist_ok=False)
     print("Output:", folder, flush=True)
     with ExitStack() as stack:
         log = stack.enter_context((folder/"io.txt").open("w", encoding="utf-8"))
-        session = Session(device, log, token)
+        session = Session(device, log, token, experiment)
         info = session.setup()
         (folder/"run.json").write_text(json.dumps(info, indent=2)+"\n", encoding="utf-8")
         def table(name, header):
@@ -148,28 +154,28 @@ def acquire(device, folder, token):
             return file, writer
         tf, terms = table("terms.csv", "case term Hz set_re set_im read_re read_im")
         sf, samples = table("samples.csv", "case mode param Hz raw_re raw_im corrected_re corrected_im")
-        previous = plan("BASE")
-        for block in BLOCKS:
+        previous = experiment.plan("BASE")
+        for block in experiment.BLOCKS:
             print("Recording", block, flush=True)
             previous = session.configure(previous, block, terms)
             tf.flush()
             for mode in MODES:
                 session.capture(block, mode, samples)
                 sf.flush()
-    return analyze(folder)
+    return experiment.analyze(folder)
 
 
-def run_sim(address):
+def run_sim(address, experiment=model):
     import pyvisa
     token = "PT"+uuid4().hex[:10].upper()
-    folder = HERE/"runs"/(datetime.now().strftime("%Y%m%d_%H%M%S_")+token)
+    folder = experiment.HERE/"runs"/(datetime.now().strftime("%Y%m%d_%H%M%S_")+token)
     with ExitStack() as stack:
         rm = pyvisa.ResourceManager()
         stack.callback(rm.close)
         dev = rm.open_resource(address)
         stack.callback(dev.close)
         dev.timeout = 20000
-        return acquire(dev, folder, token)
+        return acquire(dev, folder, token, experiment)
 
 
 if __name__ == "__main__":
@@ -182,4 +188,4 @@ if __name__ == "__main__":
     if args.sim:
         run_sim(args.visa)
     else:
-        analyze(args.replay)
+        model.analyze(args.replay)

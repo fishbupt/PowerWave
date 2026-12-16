@@ -8,6 +8,16 @@
 | [PW02 · 接收机响应跟踪](experiments/PW02_04/) | 逐个改变 a1、b1、a2、b2 的 ResponseTracking | [采集摘要](experiments/PW02_04/results/run01/summary.csv) · [结论](experiments/PW02_04/results/run01/) |
 | [PW03 · 反射跟踪](experiments/PW02_04/) | 单独改变 ReflectionTracking(1,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 | [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
+| [PW05 · 联合复数误差项](experiments/PW05/) | TERM10 · 11 轮 · 44 次单扫 | [计划表](experiments/PW05/plan.csv) · 待模拟器采集 |
+
+## PW05 联合验证
+
+在 N5247B Simulator 的全新未校准 CH1 运行，确认 HiSLIP 指向本机模拟器。[运行说明与公式](experiments/PW05/README.md)包括离线回放方法。结果先看本次采集目录内的 report.txt。
+
+```powershell
+uv run python experiments/PW05/test_pw05.py
+uv run --with pyvisa python experiments/PW05/run.py --sim
+```
 
 ## PW02–PW04 联合采集
 
