@@ -94,14 +94,17 @@ def correct10(t, measured):
         w*(1+(t.sf-t.lr)*u), z*(1+t.sf*u)-t.lr*v*w))
 
 
-def correct8(e, waves):
+def dut_columns(e, waves):
     # No switch term is used to replace an observed reference wave.
     def column(a0, b0, a3, b3):
         b1 = divide(b0-e.e00*a0, e.e01, "e01")
         b2 = divide(b3-e.e33*a3, e.e32, "e32")
         return e.e10*a0+e.e11*b1, b1, e.e23*a3+e.e22*b2, b2
-    a, b, c, d = column(*waves[:4])
-    x, y, z, w = column(*waves[4:])
+    return column(*waves[:4]), column(*waves[4:])
+
+
+def correct8(e, waves):
+    (a, b, c, d), (x, y, z, w) = dut_columns(e, waves)
     det = a*z-c*x
     if abs(det) <= 1e-8*max(abs(a), abs(c))*max(abs(x), abs(z)):
         raise ValueError("dependent DUT excitations")

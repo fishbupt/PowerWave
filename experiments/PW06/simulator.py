@@ -219,7 +219,7 @@ def diagnose(scans, i):
     return dict(row, status="FIT")
 
 
-def analyze(folder):
+def load_run(folder):
     info = json.loads((folder/"run.json").read_text(encoding="utf-8"))
     if info["experiment"] != "PW06" or info["Hz"] != list(FREQ):
         raise ValueError("wrong experiment or frequencies")
@@ -231,6 +231,11 @@ def analyze(folder):
         for key, target in plan(s["label"][:-1]).items():
             if error((complex(*a) for a in s["terms"][key]), target) > READ_TOL:
                 raise ValueError("CalSet readback mismatch "+key)
+    return info, scans
+
+
+def analyze(folder):
+    info, scans = load_run(folder)
     rows = [diagnose(scans, i) for i in range(len(CASES))]
     with (folder/"comparison.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, list(dict.fromkeys(k for r in rows for k in r)))

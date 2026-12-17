@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
+import diagnose
 from model import Boxes, WKEYS, SKEYS, correct8, error, measured, to8, to10
 from offline import verify
 from reference import CASES, JOINT, DUT, network, solt, vector_file
@@ -134,6 +135,36 @@ class TestPW06(unittest.TestCase):
         p.write_text("\n".join(scans))
         with self.assertRaises(ValueError):
             analyze(folder)
+
+    def test_reference_hypothesis(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(diagnose.check_summary(), (11, 5, 6))
+            folder = self.capture("")
+            self.assertEqual(diagnose.report(folder), (0, 0, 11))
+            p = folder/"scans.jsonl"
+            scans = [json.loads(line) for line in p.read_text().splitlines()]
+            for scan in scans[2:4]:
+                data = scan["data"]
+                for i, (_, e) in enumerate(CASES):
+                    for key in ("a2F_RDATA", "a1R_RDATA"):
+                        data[key][i] = [1., 0.]
+                    waves = tuple(complex(*data[k+"_RDATA"][i]) for k in WKEYS)
+                    if diagnose.separation(e, waves) < 1e-8:
+                        data["S11_SDATA"][i] = None
+                    else:
+                        for key, z in zip(SKEYS, correct8(e, waves), strict=True):
+                            data[key+"_SDATA"][i] = [z.real, z.imag]
+            p.write_text("\n".join(map(json.dumps, scans)))
+            before = p.read_bytes()
+            self.assertEqual(diagnose.report(folder), (11, 6, 5))
+            self.assertEqual(p.read_bytes(), before)
+            self.assertEqual(analyze(folder), "INCONCLUSIVE")
+
+    def test_diag_rejects_bad_data(self):
+        with redirect_stdout(io.StringIO()):
+            for fault in ("wrong_s", "bad_point", "switch"):
+                folder = self.capture(fault)
+                self.assertEqual(diagnose.report(folder)[2], 10)
 
     def test_locked(self):
         with self.assertRaisesRegex(RuntimeError, "TERM8"):
