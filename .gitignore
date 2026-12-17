@@ -16,3 +16,4 @@ io.txt
 # Local simulator runs. Publish only reviewed, anonymized results.
 /experiments/true_mode/runs/
 /experiments/PW06/runs/
+/experiments/PW07/runs/

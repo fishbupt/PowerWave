@@ -10,6 +10,7 @@
 | [PW04 · 传输跟踪](experiments/PW02_04/) | 单独改变 TransmissionTracking(2,1) | [与 PW02 联合采集](experiments/PW02_04/results/run01/) |
 | [PW05 · 联合复数误差项](experiments/PW05/) | TERM10 · 11 轮 · 44 次单扫 | [采集报告](experiments/PW05/results/run01/report.txt) · [11/11 通过，仅 PRODUCT 符合](experiments/PW05/results/run01/) |
 | [PW06 · 8 项与 10 项双向转换](experiments/PW06/) | 独立 SOLT、双向四波、TERM10 与 TERM8 切换 | [离线报告](experiments/PW06/offline_report.txt) · [首轮模拟器报告](experiments/PW06/results/run01/) · 重建 11/11，跨模型待确认 |
+| [PW07 · 参考接收机功率和相位](experiments/PW07/) | P1、P2 解耦，8 组功率、16 次单扫、704 个参考波样本 | [自动采集与回放](experiments/PW07/run.py) · 模拟器待采集 |
 | [真差分与标准 S 参数自动验证](true_mode_readme.md) | 同一四端口 CalSet · 逐扫回读误差模型 · 单源、差模、共模 | [五点仿真输入](experiments/true_mode/true_mode_raw.s4p) · [A.20.95.05 首轮报告](experiments/true_mode/results/A209505_TMC85DB81830/report.txt) · 真差分对照未通过 |
 
 ## 真差分对照
